@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown 处理与合并工具 (V15 - 特定图片移除)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://unpkg.com/turndown/dist/turndown.js"></script>
+    <script src="https://unpkg.com/feather-icons"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+
+    <style>
+        /* 样式与 V14 基本一致 */
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", "Microsoft YaHei", "PingFang SC", sans-serif; }
+        html, body { height: 100%; margin: 0; padding: 0; overflow-x: hidden; }
+        .main-container { display: flex; flex-direction: column; min-height: 100vh; }
+        .content-wrapper { flex-grow: 1; display: flex; flex-direction: column; }
+        @media (min-width: 1024px) {
+            .content-wrapper { flex-direction: row; align-items: stretch; }
+            .module-container { width: 50%; display: flex; flex-direction: column; }
+            .module-content { flex-grow: 1; overflow-y: auto; }
+            #fileListContainerWrapper { flex-grow: 1; display: flex; flex-direction: column; min-height: 200px; }
+            #fileListContainer { flex-grow: 1; overflow-y: auto; }
+        }
+        .module-container { background-color: #ffffff; padding: 1.5rem; border-radius: 0.5rem; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06); margin: 0.5rem; box-sizing: border-box; }
+        textarea { min-height: 150px; resize: vertical; transition: border-color 0.3s ease; }
+        textarea.converting { border-color: #28a745; }
+        #outputRendered { background-color: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 0.375rem; padding: 0.75rem; min-height: 150px; word-wrap: break-word; overflow-wrap: break-word; overflow-y: auto; max-height: 300px; }
+        #outputRendered h1, #outputRendered h2, #outputRendered h3 { margin-top: 0.8em; margin-bottom: 0.4em; font-weight: 600; }
+        #outputRendered h1 { font-size: 1.5em; } #outputRendered h2 { font-size: 1.25em; } #outputRendered h3 { font-size: 1.1em; }
+        #outputRendered p { margin-bottom: 0.8em; } #outputRendered ul, #outputRendered ol { margin-left: 1.5em; margin-bottom: 0.8em; } #outputRendered li { margin-bottom: 0.2em; }
+        #outputRendered code { background-color: #e5e7eb; padding: 0.1em 0.3em; border-radius: 3px; font-family: Consolas, Monaco, monospace; font-size: 0.9em; }
+        #outputRendered pre { background-color: #e5e7eb; padding: 0.8em; border-radius: 4px; overflow-x: auto; }
+        #outputRendered pre code { background-color: transparent; padding: 0; }
+        #outputRendered blockquote { border-left: 3px solid #9ca3af; padding-left: 0.8em; margin-left: 0; margin-bottom: 0.8em; color: #4b5563; }
+        #outputRendered a { color: #2563eb; text-decoration: none; } #outputRendered a:hover { text-decoration: underline; }
+        #outputRendered img { max-width: 100%; height: auto; margin-top: 0.5em; margin-bottom: 0.5em; display: block; border-radius: 0.25rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        #dropZone { border: 2px dashed #d1d5db; transition: background-color 0.3s ease, border-color 0.3s ease; cursor: pointer; }
+        #dropZone.dragover { background-color: #e0f2fe; border-color: #38bdf8; }
+        #fileInputMerger { display: none; }
+        #fileListContainerWrapper { display: flex; flex-direction: column; flex-grow: 1; min-height: 250px; }
+        #fileListContainer { background-color: #f9fafb; border: 1px solid #e5e7eb; flex-grow: 1; overflow-y: auto; }
+        #fileListDisplay li { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.75rem; border-bottom: 1px solid #e5e7eb; font-size: 0.875rem; color: #4b5563; cursor: grab; }
+        #fileListDisplay li:last-child { border-bottom: none; }
+        .sortable-ghost { background-color: #dbeafe; opacity: 0.7; }
+        .file-name { flex-grow: 1; margin-right: 0.5rem; word-break: break-all; }
+        .file-actions button { margin-left: 0.25rem; padding: 0.25rem 0.5rem; font-size: 0.75rem; line-height: 1; }
+        .file-item-button { border-radius: 0.25rem; }
+        #messageBox { position: fixed; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 1000; opacity: 0; visibility: hidden; transition: opacity 0.5s ease, visibility 0.5s ease; }
+        #messageBox.show { opacity: 1; visibility: visible; }
+        .label-container { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+        #clearInputButton { padding: 3px 8px; font-size: 0.85rem; background-color: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; transition: background-color 0.2s ease; margin: 0; }
+        #clearInputButton:hover { background-color: #5a6268; }
+        button { -webkit-appearance: button; background-color: initial; background-image: none; }
+        .toggle-switch-label { cursor: pointer; display: inline-flex; align-items: center; gap: 0.5rem; user-select: none; }
+        .toggle-switch-label input[type="checkbox"] { opacity: 0; width: 0; height: 0; position: absolute; }
+        .toggle-switch-bg { position: relative; width: 3rem; height: 1.5rem; background-color: #d1d5db; border-radius: 9999px; transition: background-color 0.2s ease-in-out; flex-shrink: 0; }
+        .toggle-switch-dot { position: absolute; top: 0.125rem; left: 0.125rem; width: 1.25rem; height: 1.25rem; background-color: white; border-radius: 9999px; transition: transform 0.2s ease-in-out; box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); }
+        input:checked + .toggle-switch-bg { background-color: #3b82f6; }
+        input:checked + .toggle-switch-bg .toggle-switch-dot { transform: translateX(1.5rem); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; background-image: none !important; }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+    <div class="main-container">
+        <header class="bg-blue-600 text-white p-4 shadow-md sticky top-0 z-10">
+            <h1 class="text-xl font-semibold text-center">Markdown 处理与合并工具</h1>
+        </header>
+
+        <div class="content-wrapper p-2">
+
+            <div class="module-container">
+                <div class="module-content">
+                    <h2 class="text-lg font-semibold mb-4 text-gray-700">文章处理模块</h2>
+
+                    <div class="date-control-area mb-4 p-3 bg-gray-50 rounded border border-gray-200">
+                        <label for="manualDate" class="block text-sm font-medium text-gray-700 mb-1">日期处理 (自动优先)</label>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <input type="date" id="manualDate" class="flex-grow p-1.5 border border-gray-300 rounded-md text-sm">
+                            <button id="dateDecrement" title="前一天" class="p-1.5 bg-gray-200 hover:bg-gray-300 rounded"><i data-feather="chevron-left" class="w-4 h-4"></i></button>
+                            <button id="dateIncrement" title="后一天" class="p-1.5 bg-gray-200 hover:bg-gray-300 rounded"><i data-feather="chevron-right" class="w-4 h-4"></i></button>
+                            <button id="clearDate" title="清除手动日期" class="p-1.5 bg-yellow-400 hover:bg-yellow-500 rounded"><i data-feather="delete" class="w-4 h-4"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="label-container">
+                        <label for="inputText" class="block text-sm font-medium text-gray-700">输入原文 (粘贴网页或 Markdown)</label>
+                        <button id="clearInputButton" title="清空输入框内容">清空</button>
+                    </div>
+                    <textarea id="inputText" placeholder="在此处粘贴内容..." class="w-full p-2 border border-gray-300 rounded-md mb-4 text-sm"></textarea>
+
+                    <button id="processButton" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md mb-4 transition duration-150">处理文章</button>
+
+                    <div class="output-controls mb-2 flex justify-between items-center">
+            <label class="block text-sm font-medium text-gray-700">处理结果 (预览)</label>
+            <div class="output-buttons flex gap-2">
+                <button id="copyButton" disabled class="text-sm bg-green-600 hover:bg-green-700 text-white py-1 px-3 rounded-md disabled:opacity-50"><i data-feather="copy" class="w-4 h-4 inline-block mr-1"></i>复制MD</button>
+                <button id="downloadButton" disabled class="text-sm bg-indigo-600 hover:bg-indigo-700 text-white py-1 px-3 rounded-md disabled:opacity-50"><i data-feather="download" class="w-4 h-4 inline-block mr-1"></i>下载MD</button>
+                <button id="previewExpandButton" disabled class="text-sm bg-gray-600 hover:bg-gray-700 text-white py-1 px-3 rounded-md disabled:opacity-50"><i data-feather="maximize" class="w-4 h-4 inline-block mr-1"></i>放大预览</button>
+            </div>
+        </div>
+                    <div id="outputRendered" aria-live="polite" class="mb-4"></div>
+
+                     <div class="flex items-center justify-end mb-3">
+                         <label for="autoAddToggle" class="toggle-switch-label text-sm text-gray-600">
+                             <input type="checkbox" id="autoAddToggle">
+                             <span class="toggle-switch-bg"><span class="toggle-switch-dot"></span></span>
+                             <span>自动添加到合并列表</span>
+                         </label>
+                     </div>
+
+                     <button id="addToMergerButton" disabled class="w-full bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-md transition duration-150 disabled:opacity-50">
+                         <i data-feather="plus-circle" class="w-4 h-4 inline-block mr-1"></i>添加到合并列表
+                     </button>
+                 </div>
+            </div>
+
+            <div class="module-container">
+                <div class="module-content flex flex-col">
+                    <h2 class="text-lg font-semibold mb-4 text-gray-700">文件合并模块</h2>
+
+                    <div class="flex space-x-3 mb-4">
+                        <button id="mergeButton" disabled class="flex-1 bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-md transition disabled:opacity-50">
+                            <i data-feather="layers" class="w-4 h-4 inline-block mr-1"></i>合并文件
+                        </button>
+                        <button id="clearListButton" disabled class="flex-1 bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-md transition disabled:opacity-50">
+                            <i data-feather="trash-2" class="w-4 h-4 inline-block mr-1"></i>清空列表
+                        </button>
+                    </div>
+
+                    <div id="fileListContainerWrapper" class="mb-4">
+                        <div id="dropZone" class="p-4 border-2 border-dashed border-gray-300 rounded-md text-center text-gray-500 hover:bg-gray-50 cursor-pointer mb-2">
+                            <p class="pointer-events-none text-sm">将 `.md` 文件拖拽到这里 (追加),<br> 或点击选择文件 (追加)</p>
+                            <input type="file" id="fileInputMerger" multiple accept=".md">
+                        </div>
+                        <div id="fileListContainer" class="bg-gray-50 border border-gray-200 rounded p-2">
+                            <p id="fileListPlaceholder" class="text-gray-400 text-center p-4 text-sm">文件列表为空</p>
+                             <ul id="fileListDisplay"></ul>
+                        </div>
+                    </div>
+
+                    <div id="downloadAreaMerger" class="mt-auto text-center min-h-[40px] pt-4"> </div>
+                </div>
+            </div>
+
+        </div> </div> <div id="messageBox" class="p-4 rounded-md shadow-lg max-w-md text-sm"></div>
+
+        <!-- 预览弹窗 -->
+        <div id="previewModalBackdrop" class="fixed inset-0 bg-black bg-opacity-40 hidden z-40"></div>
+        <div id="previewModal" class="fixed inset-0 flex items-center justify-center hidden z-50">
+            <div class="bg-white rounded-lg shadow-xl max-w-4xl w-[90%] max-h-[85vh] overflow-hidden">
+                <div class="flex items-center justify-between p-3 border-b border-gray-200">
+                    <h3 class="text-sm font-medium text-gray-700">预览</h3>
+                    <div class="flex items-center gap-2">
+                        <button id="previewOpenNewTabButton" class="text-xs bg-blue-600 hover:bg-blue-700 text-white py-1 px-2 rounded-md"><i data-feather="external-link" class="w-4 h-4 inline-block mr-1"></i>在新标签页打开</button>
+                        <button id="previewModalClose" class="text-xs bg-gray-200 hover:bg-gray-300 text-gray-700 py-1 px-2 rounded-md" title="关闭"><i data-feather="x" class="w-4 h-4 inline-block"></i></button>
+                    </div>
+                </div>
+                <div id="previewModalContent" class="p-4 max-h-[70vh] overflow-y-auto"></div>
+            </div>
+        </div>
+
+    <script>
+        // --- Feather 图标激活 ---
+        feather.replace();
+
+        // --- DOM 元素引用 ---
+        const inputTextarea = document.getElementById('inputText');
+        const outputRenderedDiv = document.getElementById('outputRendered');
+        const processButton = document.getElementById('processButton');
+        const copyButton = document.getElementById('copyButton');
+        const downloadButton = document.getElementById('downloadButton');
+        const clearInputButton = document.getElementById('clearInputButton');
+        const manualDateInput = document.getElementById('manualDate');
+        const dateDecrementButton = document.getElementById('dateDecrement');
+        const dateIncrementButton = document.getElementById('dateIncrement');
+        const clearDateButton = document.getElementById('clearDate');
+        const addToMergerButton = document.getElementById('addToMergerButton');
+        const autoAddToggle = document.getElementById('autoAddToggle');
+        const fileInputMerger = document.getElementById('fileInputMerger');
+        const mergeButton = document.getElementById('mergeButton');
+        const clearListButton = document.getElementById('clearListButton');
+        const downloadAreaMerger = document.getElementById('downloadAreaMerger');
+        const fileListContainer = document.getElementById('fileListContainer');
+        const fileListDisplay = document.getElementById('fileListDisplay');
+        const fileListPlaceholder = document.getElementById('fileListPlaceholder');
+        const dropZone = document.getElementById('dropZone');
+        const messageBox = document.getElementById('messageBox');
+        const previewExpandButton = document.getElementById('previewExpandButton');
+        const previewModal = document.getElementById('previewModal');
+        const previewModalBackdrop = document.getElementById('previewModalBackdrop');
+        const previewModalContent = document.getElementById('previewModalContent');
+        const previewModalClose = document.getElementById('previewModalClose');
+        const previewOpenNewTabButton = document.getElementById('previewOpenNewTabButton');
+
+        // --- 状态变量 ---
+        let processor_extractedTitle = "";
+        let processor_extractedDate = "";
+        let processor_finalRawMarkdown = "";
+        let merger_selectedItems = [];
+        let lastPreviewMarkdown = "";
+        const STORAGE_KEY_MERGER_ITEMS = 'merger_selectedItems_v1';
+
+        // --- 初始化库 ---
+        const turndownService = new TurndownService({ 
+            headingStyle: 'atx', 
+            hr: '---', 
+            bulletListMarker: '-', 
+            codeBlockStyle: 'fenced', 
+            emDelimiter: '*', 
+            strongDelimiter: '**', 
+            linkStyle: 'inlined' 
+        });
+        
+        // 增强TurndownService以确保正确识别加粗文本
+        turndownService.addRule('strongEmphasis', {
+            filter: ['strong', 'b'],
+            replacement: function(content, node) {
+                return '**' + content + '**';
+            }
+        });
+        
+        marked.setOptions({ gfm: true, breaks: true, smartLists: true, smartypants: false, mangle: false, headerIds: false });
+        let sortable = new Sortable(fileListDisplay, { animation: 150, ghostClass: 'sortable-ghost', forceFallback: true, fallbackOnBody: true, fallbackTolerance: 5, dragClass: 'dragging', onEnd: function (evt) { const item = merger_selectedItems.splice(evt.oldIndex, 1)[0]; merger_selectedItems.splice(evt.newIndex, 0, item); updateFileListDisplay(); saveMergerState(); } });
+
+        // --- 工具函数 ---
+        function showMessage(message, type = 'success', duration = 3500) { /* ... 不变 ... */
+            messageBox.textContent = message; let bgColor, textColor;
+            switch (type) { case 'success': bgColor = 'bg-green-100'; textColor = 'text-green-800'; break; case 'error': bgColor = 'bg-red-100'; textColor = 'text-red-800'; break; case 'info': bgColor = 'bg-blue-100'; textColor = 'text-blue-800'; break; default: bgColor = 'bg-gray-100'; textColor = 'text-gray-800'; }
+            messageBox.className = `fixed top-5 left-1/2 transform -translate-x-1/2 p-3 rounded-md shadow-lg z-50 opacity-0 transition-opacity duration-500 ease-in-out max-w-md text-sm ${bgColor} ${textColor}`;
+            void messageBox.offsetWidth; messageBox.classList.add('show'); setTimeout(() => { messageBox.classList.remove('show'); }, duration);
+        }
+
+        // 暂存：仅保存文本项
+        function saveMergerState() {
+            try {
+                const persistable = merger_selectedItems
+                    .filter(it => it.type === 'text')
+                    .map(it => ({ name: it.name, type: it.type, content: it.content }));
+                localStorage.setItem(STORAGE_KEY_MERGER_ITEMS, JSON.stringify(persistable));
+            } catch (e) {
+                console.error('保存暂存失败:', e);
+            }
+        }
+        function loadMergerState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_MERGER_ITEMS);
+                if (raw) {
+                    const arr = JSON.parse(raw);
+                    if (Array.isArray(arr)) {
+                        const restored = arr.filter(it => it && it.type === 'text' && typeof it.name === 'string' && typeof it.content === 'string');
+                        if (restored.length > 0) {
+                            merger_selectedItems = restored;
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('读取暂存失败:', e);
+            }
+        }
+
+        // 预览弹窗相关
+        function openPreviewModalWithMarkdown(markdown) {
+            if (!markdown) { showMessage('没有内容可预览。', 'error'); return; }
+            let rendered;
+            try { rendered = marked.parse(markdown); } catch (e) { rendered = `<pre>${(markdown || '').replace(/[&<>]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]))}</pre>`; }
+            previewModalContent.innerHTML = rendered;
+            previewModal.classList.remove('hidden');
+            previewModalBackdrop.classList.remove('hidden');
+            // 禁用背景滚动（移动端友好）
+            document.body.style.overflow = 'hidden';
+            feather.replace();
+        }
+        function closePreviewModal() {
+            previewModal.classList.add('hidden');
+            previewModalBackdrop.classList.add('hidden');
+            // 恢复背景滚动
+            document.body.style.overflow = '';
+        }
+        function openPreviewInNewTab(markdown) {
+            if (!markdown) { showMessage('没有内容可预览。', 'error'); return; }
+            const htmlPage = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>预览</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'Noto Sans',sans-serif;line-height:1.6;padding:16px;}h1,h2,h3{margin-top:1rem;}pre{background:#f5f5f5;padding:12px;overflow:auto;}code{background:#f5f5f5;padding:2px 4px;border-radius:4px;}img{max-width:100%;}</style></head><body>${marked.parse(markdown)}</body></html>`;
+            const win = window.open('', '_blank');
+            if (win && win.document) { win.document.open(); win.document.write(htmlPage); win.document.close(); }
+            else { showMessage('浏览器阻止了弹窗，请允许后重试。', 'error'); }
+        }
+
+        // --- 模块 1: 处理器函数 ---
+        function processor_loadSavedData() { /* ... 不变 ... */
+             const savedDate = localStorage.getItem('manualMarkdownDate'); if (savedDate) { manualDateInput.value = savedDate; }
+             const savedAutoAddState = localStorage.getItem('autoAddToMerger'); autoAddToggle.checked = savedAutoAddState === 'true';
+        }
+        function processor_saveManualDate(dateString) { /* ... 不变 ... */
+              if (dateString) { localStorage.setItem('manualMarkdownDate', dateString); } else { localStorage.removeItem('manualMarkdownDate'); }
+        }
+        function processor_saveAutoAddState(isChecked) { /* ... 不变 ... */
+              localStorage.setItem('autoAddToMerger', isChecked);
+        }
+        function processor_adjustDate(days) { /* ... 不变 ... */
+             const currentDateStr = manualDateInput.value; let targetDate = new Date();
+             if (currentDateStr) { try { const parts = currentDateStr.split('-'); targetDate = new Date(Date.UTC(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]))); } catch (e) { console.error("解析日期时出错:", e); showMessage("手动日期格式无效。", 'error'); return; } }
+             targetDate.setUTCDate(targetDate.getUTCDate() + days);
+             const year = targetDate.getUTCFullYear(); const month = String(targetDate.getUTCMonth() + 1).padStart(2, '0'); const day = String(targetDate.getUTCDate()).padStart(2, '0');
+             const newDateString = `${year}-${month}-${day}`;
+             manualDateInput.value = newDateString; processor_saveManualDate(newDateString);
+        }
+        /**
+         * 核心处理函数：处理输入的 Markdown 文本。
+         * @param {string} markdownText - 输入的文本。
+         */
+        function processor_processMarkdownArticle(markdownText) {
+            // 重置状态
+            outputRenderedDiv.innerHTML = ''; processor_finalRawMarkdown = ''; copyButton.disabled = true; downloadButton.disabled = true; addToMergerButton.disabled = true; copyButton.textContent = '复制MD'; processor_extractedTitle = ""; processor_extractedDate = "";
+            if (!markdownText || !markdownText.trim()) { showMessage("输入内容为空。", 'error'); return; }
+
+            const originalText = markdownText; const lines = originalText.trim().split(/\r?\n/);
+            let title = "";
+            let titleLineIndex = -1;
+            let foundTitle = false;
+            let potentialFullDate = null;
+            let potentialNoYearDate = null;
+            let fullDateLineIndex = -1;
+            let noYearDateLineIndex = -1;
+            let autoDetectedDateStr = "";
+            let dateLineIndex = -1; // 最终使用的日期所在行
+            let foundAutoDate = false;
+
+            // --- V14 修正: 标题和日期识别逻辑 ---
+            const MAX_SCAN_LINES = 10;
+
+            // 1. 查找第一个非空行作为潜在标题
+            for (let i = 0; i < Math.min(lines.length, MAX_SCAN_LINES); i++) {
+                const lineStripped = lines[i].trim();
+                if (lineStripped) {
+                    title = lineStripped.replace(/^#+\s*/, '').trim();
+                    titleLineIndex = i;
+                    foundTitle = true;
+                    break;
+                }
+            }
+            if (!foundTitle) { showMessage("未能自动识别文章标题。", 'error'); return; }
+
+            // 2. 在标题行及之后查找日期
+            for (let i = titleLineIndex; i < Math.min(lines.length, MAX_SCAN_LINES); i++) {
+                 const line = lines[i]; const lineStripped = line.trim(); if (!lineStripped) continue;
+                 if (potentialFullDate === null) { /* ... 查找完整日期 ... */
+                     const fullDateRegex = /(\d{4}[-/年]\s?\d{1,2}[-/月]\s?\d{1,2}日?)/; const fullMatch = lineStripped.match(fullDateRegex);
+                     if (fullMatch) { let rawDate = fullMatch[1]; try { let normalizedDate = rawDate.replace(/[年月]/g, '-').replace(/日/g, '').replace(/\//g, '-').replace(/\s/g, ''); let parts = normalizedDate.split('-'); if (parts.length === 3) { potentialFullDate = `${parseInt(parts[0])}-${String(parseInt(parts[1])).padStart(2, '0')}-${String(parseInt(parts[2])).padStart(2, '0')}`; fullDateLineIndex = i; break; } else { potentialFullDate = rawDate; fullDateLineIndex = i; break; } } catch (e) { potentialFullDate = rawDate; fullDateLineIndex = i; break; } }
+                 }
+            }
+            if (potentialFullDate === null) { /* ... 查找无年份日期 ... */
+                for (let i = titleLineIndex; i < Math.min(lines.length, MAX_SCAN_LINES); i++) {
+                     const line = lines[i]; const lineStripped = line.trim(); if (!lineStripped) continue;
+                     if (potentialNoYearDate === null) { const noYearRegex = /(\d{1,2}([-/月])\s?\d{1,2}日?)/; const noYearMatch = lineStripped.match(noYearRegex); if (noYearMatch) { try { let monthDayPart = noYearMatch[1].replace(/[月]/g,'-').replace(/日/g,'').replace(/\//g,'-'); let parts = monthDayPart.split('-'); if(parts.length === 2) { const currentYear = new Date().getFullYear(); potentialNoYearDate = `${currentYear}-${String(parseInt(parts[0])).padStart(2, '0')}-${String(parseInt(parts[1])).padStart(2, '0')}`; noYearDateLineIndex = i; break; } } catch(e) {} } }
+                }
+            }
+            // 3. 确定最终使用的自动检测日期
+            if (potentialFullDate !== null) { autoDetectedDateStr = potentialFullDate; dateLineIndex = fullDateLineIndex; foundAutoDate = true; }
+            else if (potentialNoYearDate !== null) { autoDetectedDateStr = potentialNoYearDate; dateLineIndex = noYearDateLineIndex; foundAutoDate = true; }
+            // --- V14 修正结束 ---
+
+            // 4. 确定最终日期 (自动 > 手动 > 占位符)
+            const manualDateValue = manualDateInput.value;
+            if (foundAutoDate) { processor_extractedDate = autoDetectedDateStr; }
+            else if (manualDateValue) { processor_extractedDate = manualDateValue; processor_saveManualDate(manualDateValue); }
+            else { processor_extractedDate = "[日期未识别]"; }
+            processor_extractedTitle = title;
+
+            // 5. 计算正文开始索引
+            let headerEndLineIndex = titleLineIndex;
+            if (dateLineIndex > titleLineIndex) { headerEndLineIndex = dateLineIndex; }
+            if (headerEndLineIndex >= 0 && headerEndLineIndex + 1 < lines.length) { let currentLineNum = 0; let searchIndex = 0; while(currentLineNum <= headerEndLineIndex && searchIndex < originalText.length) { let nextNewline = originalText.indexOf('\n', searchIndex); if (nextNewline === -1) { searchIndex = originalText.length; break; } searchIndex = nextNewline + 1; currentLineNum++; } bodyStartIndex = searchIndex; }
+            else if (headerEndLineIndex >= 0) { bodyStartIndex = originalText.length; }
+            else { bodyStartIndex = 0; console.warn("未能确定标题/日期行，正文可能提取不准确。"); }
+
+            // 6. 查找正文结束索引 (截断点) - V15 新增特定图片 URL 作为结束点
+            const endPhrase = "点赞，在看与转发是更好的支持！";
+            const commentIndicators = ["留言", "精选留言", "评论", "写留言", "全部评论", "最新评论", "comment", "leave a comment", "selected comments"];
+            // --- NEW: Specific image URL to act as an end-point ---
+            const specificImageUrl = "https://mmbiz.qlogo.cn/mmbiz_jpg/ecFxMUCKgmOhicI0jq0OP0nmVe1JcFak49uteSbAoJnichS4Oh0LeRibUOmibGiaGVNFwA97L3PL8fAphkc9iaKF5aGA/0?wx_fmt=jpeg";
+            let endPhraseIndex = -1;
+            let commentStartIndex = -1;
+            let specificImageIndex = -1; // Index for the specific image URL
+            let bodyEndIndex = originalText.length; // Default to end of text
+
+            // Find indices of all potential end points after bodyStartIndex
+            if (bodyStartIndex < originalText.length) {
+                endPhraseIndex = originalText.indexOf(endPhrase, bodyStartIndex);
+                specificImageIndex = originalText.indexOf(specificImageUrl, bodyStartIndex); // Find the image URL
+
+                // Find comment indicators line by line
+                let searchIndex = bodyStartIndex;
+                while(searchIndex < originalText.length) {
+                    let nextNewline = originalText.indexOf('\n', searchIndex);
+                    let currentLineEnd = (nextNewline === -1) ? originalText.length : nextNewline;
+                    let currentLine = originalText.substring(searchIndex, currentLineEnd).trim();
+                    const lowerLine = currentLine.toLowerCase().replace(/[-—=#\s]/g, '');
+                    if (commentIndicators.some(indicator => lowerLine.startsWith(indicator.toLowerCase().replace(/[-—=#\s]/g, '')))) {
+                        commentStartIndex = searchIndex; // Found the start of the comment line
+                        break;
+                    }
+                    if (nextNewline === -1) break;
+                    searchIndex = nextNewline + 1;
+                }
+            }
+
+            // Determine the earliest cut-off point among the found indices
+            let cutOffIndex = -1;
+            const validIndices = [endPhraseIndex, commentStartIndex, specificImageIndex].filter(index => index !== -1 && index >= bodyStartIndex); // Filter out -1 and indices before body start
+
+            if (validIndices.length > 0) {
+                cutOffIndex = Math.min(...validIndices); // Find the minimum valid index
+            }
+
+            // Set the bodyEndIndex based on the cutOffIndex
+            if (cutOffIndex !== -1) {
+                 let lastNewlineBeforeCutoff = originalText.lastIndexOf('\n', cutOffIndex -1);
+                 if (lastNewlineBeforeCutoff !== -1 && lastNewlineBeforeCutoff >= bodyStartIndex) {
+                     bodyEndIndex = lastNewlineBeforeCutoff; // Cut at the newline before the end point
+                 } else {
+                     bodyEndIndex = cutOffIndex; // Cut directly at the end point (might cut mid-line for URL)
+                 }
+            }
+            // --- End of V15 modification for end point detection ---
+
+            // 7. 提取正文文本
+            let bodyText = "";
+            if (bodyStartIndex >= 0 && bodyStartIndex < bodyEndIndex) {
+                bodyText = originalText.substring(bodyStartIndex, bodyEndIndex).trim();
+            }
+
+            // 8. 清理正文文本
+            if (bodyText) {
+                // a. 移除结尾独立行的 "碧树西风"
+                const linesAfterClean = bodyText.split(/\r?\n/);
+                if (linesAfterClean.length > 0 && linesAfterClean[linesAfterClean.length - 1].trim() === "碧树西风") {
+                    linesAfterClean.pop();
+                    bodyText = linesAfterClean.join('\n').trim();
+                }
+                // b. NEW: Explicitly remove the specific image markdown tag from the extracted body, just in case
+                //    Create a regex to match the full markdown tag containing the specific URL
+                //    Need to escape special characters in the URL for the regex
+                const escapedUrl = specificImageUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // Escape regex chars
+                const imageRegex = new RegExp(`!\\[.*?\\]\\(${escapedUrl}\\)`, 'g');
+                bodyText = bodyText.replace(imageRegex, '');
+
+                bodyText = bodyText.trim(); // Final trim
+            }
+
+            // 9. 格式化最终输出
+            const outputTitle = `# 【${processor_extractedDate}】${processor_extractedTitle}`;
+            processor_finalRawMarkdown = `${outputTitle}\n\n${bodyText}`.trim();
+
+            // 10. 渲染预览
+            try { const renderedHTML = marked.parse(processor_finalRawMarkdown); outputRenderedDiv.innerHTML = renderedHTML; }
+            catch (e) { console.error("Markdown 解析错误:", e); showMessage("渲染 Markdown 时出错。", 'error'); outputRenderedDiv.textContent = processor_finalRawMarkdown; }
+
+            // 11. 启用操作按钮和执行自动添加
+            if (processor_finalRawMarkdown) {
+                copyButton.disabled = false;
+                downloadButton.disabled = false;
+                addToMergerButton.disabled = false;
+                previewExpandButton.disabled = false;
+                lastPreviewMarkdown = processor_finalRawMarkdown;
+                if (autoAddToggle.checked) {
+                    processor_addToMerger();
+                }
+            }
+        }
+        function processor_handlePaste(event) {
+             event.preventDefault(); 
+             const clipboardData = event.clipboardData || window.clipboardData; 
+             if (!clipboardData) { 
+                 showMessage('无法访问剪贴板数据。', 'error'); 
+                 return; 
+             }
+             
+             const pastedHtml = clipboardData.getData('text/html'); 
+             const pastedText = clipboardData.getData('text/plain');
+             let contentToInsert = '';
+             
+             // 调试信息 - 显示剪贴板中的HTML内容
+             console.log("剪贴板HTML内容:", pastedHtml);
+             console.log("剪贴板文本内容:", pastedText);
+             
+             if (pastedHtml) { 
+                 try {
+                     // 创建一个临时的DOM元素来分析HTML
+                     const tempDiv = document.createElement('div');
+                     tempDiv.innerHTML = pastedHtml;
+                     
+                     // 详细分析HTML结构
+                     console.log("HTML结构分析:");
+                     
+                     // 查找所有元素
+                     const allElements = tempDiv.querySelectorAll('*');
+                     console.log(`找到 ${allElements.length} 个HTML元素`);
+                     
+                     // 检查是否有任何元素包含font-weight样式
+                     let boldElements = [];
+                     allElements.forEach((el, index) => {
+                         const computedStyle = window.getComputedStyle(el);
+                         const inlineStyle = el.getAttribute('style') || '';
+                         const tagName = el.tagName.toLowerCase();
+                         
+                         // 检查是否有font-weight属性
+                         if (inlineStyle.includes('font-weight') || 
+                             tagName === 'b' || 
+                             tagName === 'strong') {
+                             
+                             console.log(`元素 ${index}:`, {
+                                 tagName: tagName,
+                                 textContent: el.textContent.substring(0, 50) + (el.textContent.length > 50 ? '...' : ''),
+                                 inlineStyle: inlineStyle,
+                                 hasFontWeight: inlineStyle.includes('font-weight'),
+                                 isStandardBold: tagName === 'b' || tagName === 'strong'
+                             });
+                             
+                             boldElements.push({
+                                 element: el,
+                                 text: el.textContent,
+                                 style: inlineStyle
+                             });
+                         }
+                     });
+                     
+                     console.log(`找到 ${boldElements.length} 个可能的加粗元素`);
+                     
+                     // 检查微信特有的加粗标记方式
+                     const wechatBoldPattern = /style="font-weight:\s*(bold|[6-9]\d\d);?"/i;
+                     const hasWechatBoldStyle = wechatBoldPattern.test(pastedHtml);
+                     console.log("微信特有加粗样式检测:", hasWechatBoldStyle);
+                     
+                     // 转换HTML为Markdown
+                     contentToInsert = turndownService.turndown(pastedHtml);
+                     inputTextarea.classList.add('converting'); 
+                     setTimeout(() => inputTextarea.classList.remove('converting'), 500);
+                     
+                     // 处理微信加粗样式，直接从分析的元素中提取加粗文本
+                      console.log("处理微信加粗样式...");
+                      
+                      // 从已分析的boldElements中提取加粗文本
+                      if (boldElements.length > 0) {
+                          console.log("从分析的元素中提取加粗文本...");
+                          
+                          // 先获取原始Markdown内容
+                          let processedContent = contentToInsert;
+                          
+                          // 处理每个加粗元素
+                          boldElements.forEach((item, idx) => {
+                              const boldText = item.text.trim();
+                              if (boldText.length > 0) {
+                                  console.log(`处理加粗文本 ${idx}:`, boldText);
+                                  
+                                  // 在Markdown中查找并替换为加粗格式
+                                  // 使用更精确的替换方法，避免部分匹配问题
+                                  const escapedText = boldText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                                  
+                                  // 创建一个正则表达式，匹配整个文本或者单词边界的文本
+                                  const textRegex = new RegExp(`(^|[^*])(${escapedText})([^*]|$)`, 'g');
+                                  processedContent = processedContent.replace(textRegex, (match, before, text, after) => {
+                                      // 确保不重复添加加粗标记
+                                      if (before.endsWith('*') || after.startsWith('*')) {
+                                          return match;
+                                      }
+                                      return `${before}**${text}**${after}`;
+                                  });
+                              }
+                          });
+                          
+                          // 更新内容
+                          contentToInsert = processedContent;
+                          console.log("加粗处理后的Markdown:", contentToInsert);
+                      } else {
+                          console.log("未找到加粗元素，保持原始Markdown内容");
+                      }
+                 } catch (e) { 
+                     console.error("HTML分析或转换出错:", e); 
+                     showMessage('粘贴的HTML分析出错，将粘贴为纯文本。', 'info'); 
+                     contentToInsert = pastedText; 
+                 } 
+             } else { 
+                // iOS/Safari 常只提供 text/plain：尝试按 Markdown 解析而非直接插入
+                if (pastedText) {
+                    try {
+                        // 如果文本中包含明显的HTML标记，仍走turndown
+                        if (/<\w+[\s\S]*>/m.test(pastedText)) {
+                            contentToInsert = turndownService.turndown(pastedText);
+                        } else {
+                            // 纯文本：直接使用，但做基础清理（去掉复制带来的多余空格）
+                            contentToInsert = pastedText.replace(/\u00A0/g, ' ').replace(/[ \t]+$/gm, '');
+                        }
+                    } catch (e) {
+                        console.error('纯文本解析出错:', e);
+                        contentToInsert = pastedText;
+                    }
+                } else {
+                    contentToInsert = '';
+                }
+                console.log("没有HTML内容，使用纯文本/基础清理");
+            }
+             
+             const textarea = event.target; 
+             const start = textarea.selectionStart; 
+             const end = textarea.selectionEnd; 
+             textarea.value = textarea.value.substring(0, start) + contentToInsert + textarea.value.substring(end); 
+             textarea.selectionStart = textarea.selectionEnd = start + contentToInsert.length;
+        }
+        function processor_copyToClipboard() { /* ... 不变 ... */
+             const textToCopy = processor_finalRawMarkdown; if (!textToCopy) { showMessage('没有内容可复制。', 'error'); return; }
+             // 优先使用现代API
+             if (navigator.clipboard && window.isSecureContext) {
+                 navigator.clipboard.writeText(textToCopy).then(() => {
+                     copyButton.textContent = '已复制!';
+                     setTimeout(() => { copyButton.textContent = '复制MD'; }, 2000);
+                 }).catch(err => {
+                     console.error('Clipboard writeText failed: ', err);
+                     // 回退：使用隐藏textarea + execCommand 以兼容 iOS/Safari
+                     try {
+                         const ta = document.createElement('textarea');
+                         ta.value = textToCopy;
+                         ta.style.position = 'fixed';
+                         ta.style.top = '-1000px';
+                         ta.style.opacity = '0';
+                         document.body.appendChild(ta);
+                         ta.focus();
+                         ta.select();
+                         const ok = document.execCommand('copy');
+                         document.body.removeChild(ta);
+                         if (ok) {
+                             copyButton.textContent = '已复制!';
+                             setTimeout(() => { copyButton.textContent = '复制MD'; }, 2000);
+                         } else {
+                             showMessage(`自动复制失败 (${err.message})。请手动复制。`, 'error');
+                         }
+                     } catch (e) {
+                         showMessage('复制失败，请手动复制。', 'error');
+                     }
+                 });
+             } else {
+                 // 不安全源或不支持clipboard，尝试回退方案
+                 try {
+                     const ta = document.createElement('textarea');
+                     ta.value = textToCopy;
+                     ta.style.position = 'fixed';
+                     ta.style.top = '-1000px';
+                     ta.style.opacity = '0';
+                     document.body.appendChild(ta);
+                     ta.focus();
+                     ta.select();
+                     const ok = document.execCommand('copy');
+                     document.body.removeChild(ta);
+                     if (ok) {
+                         copyButton.textContent = '已复制!';
+                         setTimeout(() => { copyButton.textContent = '复制MD'; }, 2000);
+                     } else {
+                         showMessage('浏览器不支持或环境不安全，无法自动复制。', 'error');
+                     }
+                 } catch (e) {
+                     showMessage('浏览器不支持或环境不安全，无法自动复制。', 'error');
+                 }
+             }
+        }
+        function processor_downloadMarkdownFile() { /* ... 不变 ... */
+             const textContent = processor_finalRawMarkdown; if (!textContent) { showMessage('没有内容可供下载。', 'error'); return; }
+             const safeTitle = processor_extractedTitle.replace(/[/\\?%*:|"<>]/g, '-').replace(/\s+/g, '_').substring(0, 100); const safeDate = processor_extractedDate.replace(/[/\\?%*:|"<>]/g, '-'); const filename = `【${safeDate}】${safeTitle || '未命名文章'}.md`;
+             const blob = new Blob([textContent], { type: 'text/markdown;charset=utf-8' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(link.href);
+        }
+        function processor_clearInput() { /* ... 不变 ... */
+             inputTextarea.value = ''; outputRenderedDiv.innerHTML = ''; processor_finalRawMarkdown = ''; copyButton.disabled = true; downloadButton.disabled = true; addToMergerButton.disabled = true; previewExpandButton.disabled = true; lastPreviewMarkdown = ""; copyButton.textContent = '复制MD'; inputTextarea.focus();
+        }
+        function processor_addToMerger() { /* ... 不变 ... */
+            if (!processor_finalRawMarkdown) { showMessage("没有已处理的内容可添加。", "error"); return; }
+            const safeTitle = processor_extractedTitle.replace(/[/\\?%*:|"<>]/g, '-').replace(/\s+/g, '_').substring(0, 100);
+            const safeDate = processor_extractedDate.replace(/[/\\?%*:|"<>]/g, '-');
+            const virtualName = `【${safeDate}】${safeTitle || '未命名文章'}.md`;
+            const newItem = { name: virtualName, type: 'text', content: processor_finalRawMarkdown };
+            const exists = merger_selectedItems.some(item => item.name === virtualName);
+            if (exists) { showMessage(`"${virtualName}" 已存在于合并列表中。`, 'info'); }
+            else {
+                 merger_selectedItems.push(newItem);
+                 updateFileListDisplay();
+                 saveMergerState();
+                 setTimeout(() => { const lastItemElement = fileListDisplay.querySelector('li:last-child'); if (lastItemElement) { lastItemElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }, 0);
+                 showMessage(`"${virtualName}" 已添加到合并列表。`, 'success');
+            }
+        }
+
+        // --- 模块 2: 合并器函数 (不变) ---
+        function updateFileListDisplay() { /* ... 不变 ... */
+            fileListDisplay.innerHTML = '';
+            if (merger_selectedItems.length > 0) {
+                fileListPlaceholder.style.display = 'none';
+                merger_selectedItems.forEach((item, index) => {
+                    const listItem = document.createElement('li'); listItem.className = "border-b border-gray-200 last:border-b-0 flex items-center justify-between p-2"; listItem.dataset.index = index;
+                    const fileNameSpan = document.createElement('span'); fileNameSpan.className = 'file-name text-sm text-gray-700'; fileNameSpan.textContent = `${index + 1}. ${item.name}`;
+                    const actionsDiv = document.createElement('div'); actionsDiv.className = 'file-actions flex items-center flex-shrink-0 gap-1';
+
+                    const previewButton = document.createElement('button');
+                    previewButton.innerHTML = feather.icons['eye'].toSvg({ width: 14, height: 14 });
+                    previewButton.className = 'file-item-button bg-blue-100 hover:bg-blue-200 text-blue-600 p-1 rounded';
+                    previewButton.title = "预览";
+                    previewButton.addEventListener('click', async (e) => {
+                        e.stopPropagation();
+                        try {
+                            const currentItem = merger_selectedItems[index];
+                            let markdownContent = '';
+                            if (currentItem.type === 'file') {
+                                markdownContent = await readFileContent(currentItem.fileObject);
+                            } else {
+                                markdownContent = currentItem.content;
+                            }
+                            lastPreviewMarkdown = markdownContent;
+                            openPreviewModalWithMarkdown(markdownContent);
+                        } catch (err) {
+                            console.error(err);
+                            showMessage('预览失败。', 'error');
+                        }
+                    });
+
+                    const upButton = document.createElement('button'); upButton.innerHTML = feather.icons['arrow-up'].toSvg({ width: 14, height: 14 }); upButton.className = 'file-item-button bg-gray-200 hover:bg-gray-300 text-gray-700 disabled:opacity-50 p-1 rounded'; upButton.title = "上移"; upButton.disabled = index === 0; upButton.addEventListener('click', (e) => { e.stopPropagation(); merger_moveItem(index, -1); });
+                    const downButton = document.createElement('button'); downButton.innerHTML = feather.icons['arrow-down'].toSvg({ width: 14, height: 14 }); downButton.className = 'file-item-button bg-gray-200 hover:bg-gray-300 text-gray-700 disabled:opacity-50 p-1 rounded'; downButton.title = "下移"; downButton.disabled = index === merger_selectedItems.length - 1; downButton.addEventListener('click', (e) => { e.stopPropagation(); merger_moveItem(index, 1); });
+                    const deleteButton = document.createElement('button'); deleteButton.innerHTML = feather.icons['trash-2'].toSvg({ width: 14, height: 14 }); deleteButton.className = 'file-item-button bg-red-100 hover:bg-red-200 text-red-600 p-1 rounded'; deleteButton.title = "删除"; deleteButton.addEventListener('click', (e) => { e.stopPropagation(); merger_deleteItem(index); });
+
+                    actionsDiv.appendChild(previewButton);
+                    actionsDiv.appendChild(upButton);
+                    actionsDiv.appendChild(downButton);
+                    actionsDiv.appendChild(deleteButton);
+                    listItem.appendChild(fileNameSpan); listItem.appendChild(actionsDiv); fileListDisplay.appendChild(listItem);
+                });
+                feather.replace(); mergeButton.disabled = false; clearListButton.disabled = false;
+            } else { fileListPlaceholder.style.display = 'block'; mergeButton.disabled = true; clearListButton.disabled = true; downloadAreaMerger.innerHTML = ''; }
+        }
+        function merger_handleFiles(files) { /* ... 不变 ... */
+            const newlyAddedFiles = Array.from(files); let addedCount = 0; let duplicateCount = 0; let nonMdCount = 0; let firstAddedIndex = -1;
+            newlyAddedFiles.forEach(file => {
+                if (!file.name.toLowerCase().endsWith('.md')) { nonMdCount++; return; }
+                const isDuplicate = merger_selectedItems.some(existingItem => existingItem.name === file.name);
+                if (isDuplicate) { duplicateCount++; }
+                else { const newItem = { name: file.name, type: 'file', fileObject: file }; merger_selectedItems.push(newItem); if (firstAddedIndex === -1) { firstAddedIndex = merger_selectedItems.length - 1; } addedCount++; }
+            });
+            updateFileListDisplay();
+            saveMergerState();
+            if (firstAddedIndex !== -1) { setTimeout(() => { const addedItemElement = fileListDisplay.querySelector(`li[data-index="${firstAddedIndex}"]`); if (addedItemElement) { addedItemElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }, 0); }
+            let messageText = ''; let messageType = 'info';
+            if (addedCount > 0) { messageText += `追加了 ${addedCount} 个新文件。`; messageType = 'success'; }
+            if (duplicateCount > 0) { messageText += ` ${duplicateCount} 个重复文件被忽略。`; messageType = (messageType === 'success') ? 'info' : 'error'; }
+            if (nonMdCount > 0) { messageText += ` ${nonMdCount} 个非 .md 文件已被忽略。`; messageType = (messageType === 'success') ? 'info' : 'error'; }
+            if (!messageText && newlyAddedFiles.length > 0) { messageText = '添加的文件均已存在或非 .md。'; messageType = 'error'; }
+            if (messageText) { showMessage(messageText, messageType); }
+            fileInputMerger.value = '';
+        }
+        function merger_deleteItem(index) { /* ... 不变 ... */
+             if (index >= 0 && index < merger_selectedItems.length) { const itemName = merger_selectedItems[index].name; merger_selectedItems.splice(index, 1); updateFileListDisplay(); saveMergerState(); showMessage(`项 "${itemName}" 已删除。`, 'info'); }
+        }
+        function merger_moveItem(index, direction) { /* ... 不变 ... */
+             const newIndex = index + direction; if (newIndex < 0 || newIndex >= merger_selectedItems.length) return; [merger_selectedItems[index], merger_selectedItems[newIndex]] = [merger_selectedItems[newIndex], merger_selectedItems[index]]; updateFileListDisplay(); saveMergerState();
+        }
+        function merger_clearList() { /* ... 不变 ... */
+             merger_selectedItems = []; updateFileListDisplay(); fileInputMerger.value = ''; localStorage.removeItem(STORAGE_KEY_MERGER_ITEMS); showMessage('合并列表已清空。', 'info');
+        }
+        function readFileContent(fileObject) { /* ... 不变 ... */
+             return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = (e) => resolve(e.target.result); reader.onerror = (e) => { console.error(`Error reading file ${fileObject.name}:`, e.target.error); reject(new Error(`读取文件 ${fileObject.name} 时出错`)); }; reader.readAsText(fileObject); });
+        }
+        async function merger_mergeItems() { /* ... 不变 ... */
+            if (merger_selectedItems.length === 0) { showMessage('合并列表为空。', 'error'); return; }
+            const names = merger_selectedItems.map(item => item.name); const uniqueNames = new Set(names);
+            if (names.length !== uniqueNames.size) { const confirmMerge = window.confirm("警告：合并列表中存在重复的文件名。是否仍要继续合并？"); if (!confirmMerge) { showMessage("合并已取消。", "info"); return; } }
+            mergeButton.disabled = true; clearListButton.disabled = true; mergeButton.innerHTML = '<span class="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full mr-2"></span>正在合并...'; downloadAreaMerger.innerHTML = '<span class="text-gray-500 text-sm">正在处理...</span>';
+            try {
+                let mergedContent = ''; let firstItemTitle = 'merged_document'; const contentPromises = [];
+                for (const item of merger_selectedItems) { if (item.type === 'file') { contentPromises.push(readFileContent(item.fileObject)); } else if (item.type === 'text') { contentPromises.push(Promise.resolve(item.content)); } }
+                const contents = await Promise.all(contentPromises);
+                if (contents.length > 0) { const firstContent = contents[0]; const firstItemName = merger_selectedItems[0].name; try { const lines = firstContent.split('\n'); let foundH1 = false; for (const line of lines) { const trimmedLine = line.trim(); if (trimmedLine.startsWith('# ')) { firstItemTitle = trimmedLine.substring(2).trim().replace(/[/\\?%*:|"<>]/g, '_').replace(/\s+/g, '_'); if (!firstItemTitle) { firstItemTitle = firstItemName.replace(/\.md$/i, '').replace(/[/\\?%*:|"<>]/g, '_').replace(/\s+/g, '_'); } foundH1 = true; break; } } if (!foundH1) { firstItemTitle = firstItemName.replace(/\.md$/i, '').replace(/[/\\?%*:|"<>]/g, '_').replace(/\s+/g, '_'); } firstItemTitle = firstItemTitle.substring(0, 100); } catch (titleError) { console.error("Error extracting title:", titleError); firstItemTitle = firstItemName.replace(/\.md$/i, '').replace(/[/\\?%*:|"<>]/g, '_').replace(/\s+/g, '_').substring(0, 100); } }
+                mergedContent = contents.join('\n\n');
+                const blob = new Blob([mergedContent], { type: 'text/markdown;charset=utf-8' }); const url = URL.createObjectURL(blob); const downloadLink = document.createElement('a'); downloadLink.href = url; const finalFilename = `${firstItemTitle || 'merged_document'}.md`; downloadLink.download = finalFilename; downloadLink.innerHTML = `<i data-feather="download" class="w-4 h-4 inline-block mr-1"></i>下载合并文件 (${finalFilename})`; downloadLink.className = 'inline-block bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-3 rounded-md transition text-sm shadow-sm hover:shadow';
+                downloadAreaMerger.innerHTML = ''; downloadAreaMerger.appendChild(downloadLink); feather.replace(); showMessage('文件合并成功！', 'success');
+            } catch (error) { console.error('合并文件时出错:', error); showMessage(`合并失败: ${error.message || '未知错误'}`, 'error'); downloadAreaMerger.innerHTML = '<p class="text-red-600 font-medium text-sm">合并过程中发生错误。</p>'; }
+            finally { mergeButton.disabled = false; clearListButton.disabled = merger_selectedItems.length === 0; mergeButton.innerHTML = '<i data-feather="layers" class="w-4 h-4 inline-block mr-1"></i>合并文件'; feather.replace(); }
+        }
+
+        // --- 事件监听器设置 (不变) ---
+        processButton.addEventListener('click', () => { processor_processMarkdownArticle(inputTextarea.value); });
+        copyButton.addEventListener('click', processor_copyToClipboard);
+        downloadButton.addEventListener('click', processor_downloadMarkdownFile);
+        clearInputButton.addEventListener('click', processor_clearInput);
+        dateIncrementButton.addEventListener('click', () => processor_adjustDate(1));
+        dateDecrementButton.addEventListener('click', () => processor_adjustDate(-1));
+        clearDateButton.addEventListener('click', () => { manualDateInput.value = ''; processor_saveManualDate(''); });
+        manualDateInput.addEventListener('change', () => { processor_saveManualDate(manualDateInput.value); });
+        inputTextarea.addEventListener('paste', processor_handlePaste);
+        addToMergerButton.addEventListener('click', processor_addToMerger);
+        autoAddToggle.addEventListener('change', (event) => { processor_saveAutoAddState(event.target.checked); });
+        previewExpandButton.addEventListener('click', () => { openPreviewModalWithMarkdown(processor_finalRawMarkdown); });
+        previewModalClose.addEventListener('click', closePreviewModal);
+        previewModalBackdrop.addEventListener('click', closePreviewModal);
+        previewOpenNewTabButton.addEventListener('click', () => { openPreviewInNewTab(lastPreviewMarkdown || processor_finalRawMarkdown); });
+        document.addEventListener('keydown', (event) => { 
+            if (event.key === 'Escape' && !previewModal.classList.contains('hidden')) { 
+                closePreviewModal(); 
+                return; 
+            }
+            if (document.activeElement !== inputTextarea && document.activeElement !== manualDateInput) { 
+                if (event.ctrlKey && event.key === 'ArrowRight') { event.preventDefault(); processor_adjustDate(1); } 
+                else if (event.ctrlKey && event.key === 'ArrowLeft') { event.preventDefault(); processor_adjustDate(-1); } 
+            } 
+        });
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('dragover'); });
+        dropZone.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('dragover'); merger_handleFiles(e.dataTransfer.files); });
+        dropZone.addEventListener('click', () => { fileInputMerger.click(); });
+        fileInputMerger.addEventListener('change', (e) => { merger_handleFiles(e.target.files); });
+        mergeButton.addEventListener('click', merger_mergeItems);
+        clearListButton.addEventListener('click', merger_clearList);
+
+        // --- 初始加载 ---
+        processor_loadSavedData();
+        loadMergerState();
+        updateFileListDisplay();
+        feather.replace();
+
+    </script>
+</body>
+</html>
+```
+
+**主要改动点:**
+
+* **JavaScript (`processor_processMarkdownArticle` 函数):**
+    * **步骤 6 (查找正文结束索引)**:
+        * 新增了一个常量 `specificImageUrl` 来存储您提供的图片链接。
+        * 在查找 `endPhraseIndex` 和 `commentStartIndex` 的同时，使用 `originalText.indexOf(specificImageUrl, bodyStartIndex)` 来查找这个特定图片的索引 `specificImageIndex`。
+        * 在确定 `cutOffIndex` 时，将 `specificImageIndex` 也加入到 `validIndices` 数组中，然后取所有有效索引的最小值。
+    * **步骤 8 (清理正文文本)**:
+        * 在移除结尾的“碧树西风”之后，**新增**了一个步骤，使用正则表达式精确匹配并移除包含 `specificImageUrl` 的完整 Markdown 图片标记 (`!\[...\](URL)`)。这里使用了 `replace` 和一个动态生成的正则表达式，确保只删除这个特定的图片标记。
+
+现在，工具会将这个特定的图片 URL 视为文章结束的信号之一，并且即使它没有作为结束信号（比如在“点赞”之前出现），也会在最后清理步骤中被移除。其他图片则会保留。请测试
